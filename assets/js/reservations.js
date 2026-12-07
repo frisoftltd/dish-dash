@@ -525,6 +525,13 @@
       formData.append( 'table',     state.table || '' );
       formData.append( 'requests',  state.requests || '' );
       formData.append( 'source',    'homepage' );
+      // v3.18.63 — GA4 identifiers for the server-side reservation_completed.
+      if ( typeof window.ddGaIds === 'function' ) {
+        const gaIds = window.ddGaIds();
+        formData.append( 'ga_client_id',  gaIds.ga_client_id  || '' );
+        formData.append( 'ga_session_id', gaIds.ga_session_id || '' );
+        formData.append( 'gclid',         gaIds.gclid         || '' );
+      }
 
       fetch( ajaxUrl, { method: 'POST', body: formData } )
         .then( r => r.text().then( text => ({ status: r.status, text: text }) ) )
@@ -589,6 +596,19 @@
           } );
         }
       } catch ( e ) { console.log( 'DD tracking skipped:', e ); }
+
+      // GA4 reservation_submitted (v3.18.63) — FUNNEL VISIBILITY ONLY. Fires on
+      // submission, before any confirmation/deposit, so it must never be marked
+      // a Key Event or imported to Ads. The Ads conversion is the server-sent
+      // reservation_completed.
+      try {
+        if ( typeof window.ddTrack === 'function' ) {
+          window.ddTrack( 'reservation_submitted', {
+            guests:           state.guests,
+            deposit_required: depositActive ? 1 : 0,
+          } );
+        }
+      } catch ( e ) {}
 
       if ( btn ) btn.style.display = 'none';
       // Deposit booking → show the MoMo scan-&-pay QR panel (or, when PesaPal

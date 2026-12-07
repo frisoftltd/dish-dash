@@ -85,6 +85,29 @@
     // without a reload.
     var trackedPurchaseOrders = new Set();
 
+    // v3.18.63 — GA4 ecommerce helpers.
+    // gaItems(): cart summary → GA4 items[] (item_id required alongside item_name;
+    // price includes add-ons so SUM(price*qty) matches the cart subtotal).
+    function gaItems( summary ) {
+        return ( ( summary && summary.items ) || [] ).map( function ( i ) {
+            var addons = ( i.addons || [] ).reduce( function ( s, a ) { return s + ( parseFloat( a.price ) || 0 ); }, 0 );
+            return {
+                item_id:   String( i.id ),
+                item_name: String( i.name || '' ),
+                price:     ( parseFloat( i.price ) || 0 ) + addons,
+                quantity:  parseInt( i.qty, 10 ) || 1
+            };
+        } );
+    }
+    // Server-side purchase (Measurement Protocol) owns PesaPal / MoMo / IremboPay
+    // — they are marked paid on the server, so the browser must NOT also send
+    // (a closed tab would lose it; an open one would double it). Only when the
+    // server route isn't configured (no API secret) do we keep the old browser
+    // purchase for those methods, so enabling this never leaves a gap.
+    function browserOwnsOnlinePurchase() {
+        return ! ( window.ddCartData && window.ddCartData.ga4ServerPurchase );
+    }
+
     /* ── INIT ───────────────────────────────────────────────── */
     document.addEventListener( 'DOMContentLoaded', function () {
         // Inject MoMo waiting panel as 4th drawer panel
@@ -1040,7 +1063,7 @@
             if ( etaEl ) etaEl.textContent = '\uD83D\uDEF5 Estimated delivery: ' + eta;
 
             showPanel( panelCheckout );
-            window.ddTrack( 'begin_checkout', { currency: 'RWF', value: grandTotal } );
+            window.ddTrack( 'begin_checkout', { currency: 'RWF', value: grandTotal, items: gaItems( summary ) } );
 
             // Attach the country-code picker now that the field is visible.
             initPhonePicker();
@@ -1122,6 +1145,8 @@
             placeOrderBtn.disabled    = true;
             placeOrderBtn.textContent = 'Placing order\u2026';
 
+            var gaIds = ( typeof window.ddGaIds === 'function' ) ? window.ddGaIds() : { ga_client_id: '', ga_session_id: '', gclid: '' };
+
             ajax( 'dd_place_order', {
                 customer_name:    name,
                 whatsapp:         wa,
@@ -1129,6 +1154,10 @@
                 payment_method:   payment,
                 momo_phone:       momoPhone,
                 idempotency_key:  checkoutIdempotencyKey || '',
+                // v3.18.63 — GA4 client_id/session_id/gclid for the server-sent purchase.
+                ga_client_id:     gaIds.ga_client_id,
+                ga_session_id:    gaIds.ga_session_id,
+                gclid:            gaIds.gclid,
             }, function ( data ) {
                 // Cleared here, not per-branch below — ANY successful dd_place_order
                 // response (regardless of which payment branch's shape it takes)
@@ -1183,7 +1212,7 @@
                                     updateBadges( 0 );
                                     window.ddCartSummary = null;
                                     showPanel( panelConfirmation );
-                                    if ( ! trackedPurchaseOrders.has( currentOrderNumber ) ) {
+                                    if ( browserOwnsOnlinePurchase() && ! trackedPurchaseOrders.has( currentOrderNumber ) ) {
                                         trackedPurchaseOrders.add( currentOrderNumber );
                                         window.ddTrack( 'purchase', { transaction_id: currentOrderNumber, currency: 'RWF', value: data.total } );
                                     }
@@ -1303,7 +1332,7 @@
                                 updateBadges( 0 );
                                 window.ddCartSummary = null;
                                 showPanel( panelConfirmation );
-                                if ( ! trackedPurchaseOrders.has( currentOrderNumber ) ) {
+                                if ( browserOwnsOnlinePurchase() && ! trackedPurchaseOrders.has( currentOrderNumber ) ) {
                                     trackedPurchaseOrders.add( currentOrderNumber );
                                     window.ddTrack( 'purchase', { transaction_id: currentOrderNumber, currency: 'RWF', value: data.total } );
                                 }
@@ -1391,9 +1420,12 @@
                 }
 
                 showPanel( panelConfirmation );
+                // Cash on delivery (offline gateways): the browser sends purchase
+                // at placement — no payment event ever happens server-side for
+                // these. transaction_id = order number, same as server events.
                 if ( ! trackedPurchaseOrders.has( data.order_number ) ) {
                     trackedPurchaseOrders.add( data.order_number );
-                    window.ddTrack( 'purchase', { transaction_id: data.order_number, currency: 'RWF', value: data.total } );
+                    window.ddTrack( 'purchase', { transaction_id: data.order_number, currency: 'RWF', value: data.total, items: gaItems( window.ddCartSummary ) } );
                 }
                 }
                 updateBadges( 0 );
@@ -1512,7 +1544,7 @@
         updateBadges( 0 );
         window.ddCartSummary = null;
         showPanel( panelConfirmation );
-        if ( ! trackedPurchaseOrders.has( currentOrderNumber ) ) {
+        if ( browserOwnsOnlinePurchase() && ! trackedPurchaseOrders.has( currentOrderNumber ) ) {
             trackedPurchaseOrders.add( currentOrderNumber );
             // v3.18.38 — value was missing here (every MoMo order recorded
             // zero revenue in GA4). currentOrderTotal is data.total captured

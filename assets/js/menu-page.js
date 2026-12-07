@@ -754,6 +754,13 @@ class DDMobileMenu {
         const product = this.products.find(p => p.id === parseInt(productId));
         if (!product) return;
 
+        // GA4 view_item (v3.18.63) — mobile product detail screen opened.
+        window.ddTrack('view_item', {
+            currency: 'RWF',
+            value: Number(product.price) || 0,
+            items: [{ item_id: String(product.id), item_name: product.name, price: Number(product.price) || 0, quantity: 1 }]
+        });
+
         const { singleProduct } = this.elements;
 
         // Update UI with product details
@@ -1017,8 +1024,9 @@ class DDMobileMenu {
                         if (window.DDTrack) window.DDTrack.addToCart(productId, null);
                         window.ddTrack('add_to_cart', {
                             currency: 'RWF',
-                            value: Number(product.price) || 0,
+                            value: ( Number(product.price) || 0 ) * qty,
                             items: [{
+                                item_id: String(product.id),
                                 item_name: product.name,
                                 price: Number(product.price) || 0,
                                 quantity: qty

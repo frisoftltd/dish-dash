@@ -1091,6 +1091,15 @@
         var content = $('ddProductModalContent');
         if (!modal || !content) return;
 
+        // GA4 view_item (v3.18.63) — fires once per modal open (this function
+        // runs once per open: from the card path and the fetch fallback).
+        var viewPrice = parseFloat(String(price).replace(/[^0-9.]/g, ''));
+        window.ddTrack('view_item', {
+            currency: 'RWF',
+            value: isNaN(viewPrice) ? 0 : viewPrice,
+            items: [{ item_id: String(productId), item_name: String(name || ''), price: isNaN(viewPrice) ? 0 : viewPrice, quantity: 1 }]
+        });
+
         // Fresh selection for this open (no-attribute products keep {} → sent as "{}").
         ddPmSelected      = {};
         ddPmVariations    = [];
@@ -1227,7 +1236,8 @@
                             var ddPrice = parseFloat(String(price).replace(/[^0-9.]/g, ''));
                             window.ddTrack('add_to_cart', {
                                 currency: 'RWF',
-                                items: [{ item_name: name, quantity: qty }].map(function(it){
+                                value: isNaN(ddPrice) ? 0 : ddPrice * qty,
+                                items: [{ item_id: String(productId), item_name: name, quantity: qty }].map(function(it){
                                     if (!isNaN(ddPrice)) { it.price = ddPrice; }
                                     return it;
                                 })

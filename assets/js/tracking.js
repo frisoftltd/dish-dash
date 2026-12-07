@@ -49,9 +49,76 @@
 
     // GA4 gtag() wrapper — see docblock above. Placed first, before the
     // DDTrackConfig guard below, so it's defined unconditionally.
+    // v3.18.63: stamps `branch` (DDTrackConfig.branch, from the plugin's branch
+    // setting / hostname) on EVERY event so one GA4 property can split
+    // Nyarutarama from Kiyovu.
     window.ddTrack = function ( event, params ) {
-        if ( window.gtag ) { gtag( 'event', event, params || {} ); }
+        if ( ! window.gtag ) return;
+        params = params || {};
+        var c = window.DDTrackConfig || {};
+        if ( c.branch && ! params.branch ) { params.branch = c.branch; }
+        gtag( 'event', event, params );
     };
+
+    // ── GA4 identifiers for server-side purchase (v3.18.63) ─────────────
+    // The server-sent Measurement Protocol purchase needs the visitor's
+    // client_id + session_id (and gclid for Ads) or GA4 would report it as
+    // direct traffic. Read synchronously from GA's own first-party cookies.
+    function readCookie( name ) {
+        var parts = document.cookie ? document.cookie.split( '; ' ) : [];
+        for ( var i = 0; i < parts.length; i++ ) {
+            var eq = parts[i].indexOf( '=' );
+            if ( eq > 0 && parts[i].slice( 0, eq ) === name ) {
+                try { return decodeURIComponent( parts[i].slice( eq + 1 ) ); } catch ( e ) { return parts[i].slice( eq + 1 ); }
+            }
+        }
+        return '';
+    }
+    // gclid: persist from the landing URL for 90 days (the ad click may be
+    // several pages before checkout).
+    ( function () {
+        try {
+            var q = new URLSearchParams( window.location.search ).get( 'gclid' );
+            if ( q && /^[0-9A-Za-z._-]{10,255}$/.test( q ) ) {
+                document.cookie = 'dd_gclid=' + encodeURIComponent( q ) + '; path=/; max-age=' + ( 90 * 86400 ) + '; SameSite=Lax';
+            }
+        } catch ( e ) {}
+    } )();
+    window.ddGaIds = function () {
+        var out = { ga_client_id: '', ga_session_id: '', gclid: '' };
+        try {
+            // _ga = GA1.<n>.<random>.<timestamp>  → client_id = last two parts
+            var ga = readCookie( '_ga' ).split( '.' );
+            if ( ga.length >= 4 ) { out.ga_client_id = ga.slice( -2 ).join( '.' ); }
+            // _ga_<ID> = GS1.1.<session_id>.<n>... (GS2.1.s<session_id>$o... on newer tags)
+            var id = ( window.DDTrackConfig && window.DDTrackConfig.ga4Id ) || '';
+            if ( id ) {
+                var sc = readCookie( '_ga_' + id.replace( /^G-/, '' ) );
+                var sm = sc.match( /^GS1\.\d+\.(\d+)/ ) || sc.match( /^GS2\.\d+\.s(\d+)/ );
+                if ( sm ) { out.ga_session_id = sm[1]; }
+            }
+            var g = readCookie( 'dd_gclid' );
+            if ( ! g ) { var aw = readCookie( '_gcl_aw' ).split( '.' ); if ( aw.length >= 3 ) { g = aw.slice( 2 ).join( '.' ); } }
+            out.gclid = g || '';
+        } catch ( e ) {}
+        return out;
+    };
+
+    // ── phone_click / whatsapp_click (v3.18.63) ─────────────────────────
+    // ONE delegated listener so links built dynamically (cart confirmation,
+    // reservation panel, notifications) are covered without wiring each one.
+    document.addEventListener( 'click', function ( e ) {
+        var a = e.target && e.target.closest ? e.target.closest( 'a[href]' ) : null;
+        if ( ! a ) return;
+        var href = a.getAttribute( 'href' ) || '';
+        var kind = '';
+        if ( /^tel:/i.test( href ) ) { kind = 'phone_click'; }
+        else if ( /^(https?:)?\/\/(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com)\//i.test( href ) || /^whatsapp:/i.test( href ) ) { kind = 'whatsapp_click'; }
+        if ( ! kind ) return;
+        // No link_url: tel:/wa.me hrefs contain phone numbers (and wa.me a
+        // prefilled message) — personal data GA4 must not receive.
+        window.ddTrack( kind, { link_text: ( a.textContent || '' ).replace( /\+?\d[\d\s-]{6,}\d/g, '' ).replace( /\s+/g, ' ' ).trim().slice( 0, 60 ) } );
+    }, true );
 
     var cfg = window.DDTrackConfig || {};
     if ( ! cfg.ajaxUrl ) return; // safety guard

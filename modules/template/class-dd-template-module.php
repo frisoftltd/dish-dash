@@ -347,7 +347,7 @@ class DD_Template_Module extends DD_Module {
         wp_enqueue_script(
             'dish-dash-reservations',
             $this->asset_url( 'js', 'reservations.js' ),
-            [ 'dd-intl-tel-input', 'dd-qrcode' ],
+            [ 'dd-intl-tel-input', 'dd-qrcode', 'dd-tracking' ],
             DD_VERSION,
             true
         );
@@ -372,6 +372,9 @@ class DD_Template_Module extends DD_Module {
             // before — cart.js still builds the order payload itself, unchanged).
             'momoMerchantCode'      => dd_momo_merchant_code(),
             'ga4Id'                 => $ga4_id,
+            // v3.18.63 — true once a GA4 API secret is saved: cart.js then leaves
+            // PesaPal/MoMo/IremboPay `purchase` to the server (Measurement Protocol).
+            'ga4ServerPurchase'     => class_exists( 'DD_GA4_Server' ) && DD_GA4_Server::is_configured(),
             'pluginUrl'             => plugins_url( '/', DD_PLUGIN_FILE ),
             'paymentGateways'       => (function() {
                 if ( ! function_exists( 'WC' ) || ! WC()->payment_gateways ) return [];

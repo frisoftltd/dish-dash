@@ -118,6 +118,18 @@ if ( isset( $_POST['dd_save_settings'] ) && check_admin_referer( 'dd_settings_sa
     // Analytics — GA4 Measurement ID (per-site; blank disables gtag entirely)
     update_option( 'dd_ga4_measurement_id', sanitize_text_field( $_POST['dd_ga4_measurement_id'] ?? '' ) );
 
+    // Analytics — GA4 server-side (Measurement Protocol, v3.18.63). The API
+    // secret is write-only: never echoed back into the form; a blank submit
+    // keeps the stored value, "clear" removes it.
+    $new_ga4_secret = trim( (string) wp_unslash( $_POST['dd_ga4_api_secret'] ?? '' ) );
+    if ( ! empty( $_POST['dd_ga4_api_secret_clear'] ) ) {
+        delete_option( 'dd_ga4_api_secret' );
+    } elseif ( '' !== $new_ga4_secret ) {
+        update_option( 'dd_ga4_api_secret', sanitize_text_field( $new_ga4_secret ) );
+    }
+    update_option( 'dd_ga4_branch', sanitize_key( $_POST['dd_ga4_branch'] ?? '' ) );
+    update_option( 'dd_ga4_debug',  isset( $_POST['dd_ga4_debug'] ) ? '1' : '0' );
+
     // Analytics — GTM Container ID (per-site; blank disables GTM entirely).
     // Independent of GA4 above — see class-dd-template-module.php injection.
     update_option( 'dd_gtm_container_id', sanitize_text_field( $_POST['dd_gtm_container_id'] ?? '' ) );
@@ -397,6 +409,38 @@ $default_sessions = [ 'sessions' => [ [ '11:00', '22:00' ] ] ];
                            value="<?php echo esc_attr( get_option( 'dd_ga4_measurement_id', '' ) ); ?>"
                            placeholder="G-XXXXXXXXXX"
                            class="dd-input dd-input--medium" />
+                </div>
+            </div>
+
+            <div class="dd-field-grid">
+                <div class="dd-field-label">GA4 API secret
+                    <span class="dd-label-hint">Measurement Protocol — enables server-side purchase &amp; reservation events. Create in GA4 → Admin → Data streams → Measurement Protocol API secrets.</span>
+                </div>
+                <div class="dd-field-control">
+                    <input type="password" name="dd_ga4_api_secret" value="" autocomplete="new-password"
+                           placeholder="<?php echo get_option( 'dd_ga4_api_secret', '' ) ? '•••••••• saved — type to replace' : 'Paste API secret'; ?>"
+                           class="dd-input dd-input--medium" />
+                    <?php if ( get_option( 'dd_ga4_api_secret', '' ) ) : ?>
+                        <label style="display:block;margin-top:6px;font-size:12px;">
+                            <input type="checkbox" name="dd_ga4_api_secret_clear" value="1" /> Remove saved secret
+                        </label>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <div class="dd-field-grid">
+                <div class="dd-field-label">GA4 branch label
+                    <span class="dd-label-hint">Sent as the <code>branch</code> parameter on every event. Blank = first part of this site's hostname.</span>
+                </div>
+                <div class="dd-field-control">
+                    <input type="text" name="dd_ga4_branch"
+                           value="<?php echo esc_attr( get_option( 'dd_ga4_branch', '' ) ); ?>"
+                           placeholder="<?php echo esc_attr( class_exists( 'DD_GA4_Server' ) ? DD_GA4_Server::branch() : '' ); ?>"
+                           class="dd-input dd-input--medium" />
+                    <label style="display:block;margin-top:6px;font-size:12px;">
+                        <input type="checkbox" name="dd_ga4_debug" value="1" <?php checked( get_option( 'dd_ga4_debug', '0' ), '1' ); ?> />
+                        Debug mode — show server events in GA4 DebugView (turn off after testing)
+                    </label>
                 </div>
             </div>
 

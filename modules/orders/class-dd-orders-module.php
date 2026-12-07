@@ -409,6 +409,34 @@ class DD_Orders_Module extends DD_Module {
     // ─────────────────────────────────────────
     //  PLACE ORDER (main method)
     // ─────────────────────────────────────────
+    /**
+     * Persist the browser's GA4 identifiers on the order row (v3.18.63).
+     * Deliberately a separate UPDATE (not part of the INSERT) with errors
+     * suppressed: on an upgraded site the columns only exist after the
+     * auto-migration guard runs, and a missing column must never fail an order.
+     */
+    private function store_ga_attribution( int $order_id, array $data ): void {
+        $fields = [
+            'ga_client_id'  => substr( preg_replace( '/[^0-9A-Za-z._\-]/', '', (string) ( $data['ga_client_id']  ?? '' ) ), 0, 64 ),
+            'ga_session_id' => substr( preg_replace( '/\D/', '',                (string) ( $data['ga_session_id'] ?? '' ) ), 0, 32 ),
+            'gclid'         => substr( preg_replace( '/[^0-9A-Za-z._\-]/', '', (string) ( $data['gclid']         ?? '' ) ), 0, 255 ),
+        ];
+        $fields = array_filter( $fields, 'strlen' );
+        if ( ! $fields || $order_id < 1 ) {
+            return;
+        }
+        global $wpdb;
+        $prev = $wpdb->suppress_errors( true );
+        $wpdb->update(
+            $wpdb->prefix . 'dishdash_orders',
+            $fields,
+            [ 'id' => $order_id ],
+            array_fill( 0, count( $fields ), '%s' ),
+            [ '%d' ]
+        );
+        $wpdb->suppress_errors( $prev );
+    }
+
     public function place_order( array $data ): array|WP_Error {
         global $wpdb;
 
@@ -535,6 +563,10 @@ class DD_Orders_Module extends DD_Module {
 
         // Insert order items
         $this->insert_order_items( $order_id, $data['items'] );
+
+        // GA4 attribution (v3.18.63) — client_id/session_id/gclid captured in the
+        // browser at checkout, for the server-side Measurement Protocol purchase.
+        $this->store_ga_attribution( (int) $order_id, $data );
 
         // Pass platform_fee in hook payload so listeners can read it
         $order_data['platform_fee'] = $dd_platform_fee;
@@ -1050,6 +1082,14 @@ class DD_Orders_Module extends DD_Module {
         // No whitelist to extend for this field — every POST key here is read
         // individually, same as the four above.
         $idempotency_key  = sanitize_text_field( $_POST['idempotency_key']  ?? '' );
+        // v3.18.63 — GA4 identifiers captured by cart.js at checkout; sanitized
+        // again inside store_ga_attribution(). Threaded into every place_order()
+        // call and the MTN/PesaPal pending transients below.
+        $ga_attr = [
+            'ga_client_id'  => sanitize_text_field( wp_unslash( $_POST['ga_client_id']  ?? '' ) ),
+            'ga_session_id' => sanitize_text_field( wp_unslash( $_POST['ga_session_id'] ?? '' ) ),
+            'gclid'         => sanitize_text_field( wp_unslash( $_POST['gclid']         ?? '' ) ),
+        ];
 
         if ( ! $customer_name ) {
             wp_send_json_error( [ 'message' => __( 'Please enter your full name.', 'dish-dash' ) ] );
@@ -1135,7 +1175,7 @@ class DD_Orders_Module extends DD_Module {
                 'delivery_fee'     => $delivery_fee,
                 'total'            => $total,
                 'idempotency_key'  => $momo_idempotency_key,
-            ], 30 * MINUTE_IN_SECONDS );
+            ] + $ga_attr, 30 * MINUTE_IN_SECONDS );
 
             wp_send_json_success( [
                 'momo'         => true,
@@ -1177,7 +1217,7 @@ class DD_Orders_Module extends DD_Module {
                 'payment_method'   => 'irembopay',
                 'delivery_address' => $delivery_address,
                 'idempotency_key'  => $idempotency_key,
-            ] );
+            ] + $ga_attr );
 
             if ( is_wp_error( $result ) ) {
                 wp_send_json_error( [ 'message' => $result->get_error_message() ] );
@@ -1305,7 +1345,7 @@ class DD_Orders_Module extends DD_Module {
                     'payment_method'   => 'pesapal',
                     'delivery_address' => $delivery_address,
                     'idempotency_key'  => $idempotency_key,
-                ] );
+                ] + $ga_attr );
 
                 if ( is_wp_error( $order ) ) {
                     wp_send_json_error( [ 'message' => $order->get_error_message() ] );
@@ -1335,7 +1375,7 @@ class DD_Orders_Module extends DD_Module {
                 'items'            => $summary['items'],
                 'delivery_fee'     => $delivery_fee,
                 'total'            => $total,
-            ], 2 * HOUR_IN_SECONDS );
+            ] + $ga_attr, 2 * HOUR_IN_SECONDS );
             error_log( 'DD_DIAG: CHECKOUT set_transient key=dd_pesapal_pending_' . $result['order_tracking_id'] . ' set_transient_returned=' . ( $dd_diag_pp_set ? 'true' : 'false' ) );
 
             wp_send_json_success( [
@@ -1360,7 +1400,7 @@ class DD_Orders_Module extends DD_Module {
                 'delivery_fee'     => $delivery_fee,
                 'items'            => $summary['items'],
                 'idempotency_key'  => $idempotency_key,
-            ] );
+            ] + $ga_attr );
 
             if ( is_wp_error( $result ) ) {
                 wp_send_json_error( [ 'message' => $result->get_error_message() ] );
@@ -1422,7 +1462,7 @@ class DD_Orders_Module extends DD_Module {
             'payment_method'   => $payment_method,
             'delivery_address' => $delivery_address,
             'idempotency_key'  => $idempotency_key,
-        ] );
+        ] + $ga_attr );
 
         if ( is_wp_error( $result ) ) {
             wp_send_json_error( [ 'message' => $result->get_error_message() ] );
@@ -1609,6 +1649,9 @@ class DD_Orders_Module extends DD_Module {
                 'payment_method'   => 'mtn_momo',
                 'delivery_address' => $pending['delivery_address'],
                 'idempotency_key'  => $pending['idempotency_key'] ?? '',
+                'ga_client_id'     => $pending['ga_client_id']  ?? '',
+                'ga_session_id'    => $pending['ga_session_id'] ?? '',
+                'gclid'            => $pending['gclid']         ?? '',
             ] );
 
             if ( is_wp_error( $result ) ) {
@@ -1627,6 +1670,8 @@ class DD_Orders_Module extends DD_Module {
                 [ '%s', '%s' ],
                 [ '%d' ]
             );
+            // v3.18.63 — GA4 server-side purchase listener (idempotent on its own).
+            do_action( 'dish_dash_order_paid', (int) $order_id );
 
             $customer_result = DD_Customer_Manager::upsert( $pending['customer_phone'], $pending['customer_name'], $pending['delivery_address'], (float) $pending['total'] );
             $this->set_order_dd_customer_id( (int) $order_id, $customer_result );
@@ -1809,6 +1854,8 @@ class DD_Orders_Module extends DD_Module {
                 [ '%s' ],
                 [ '%d' ]
             );
+            // v3.18.63 — GA4 server-side purchase (once; transition-guarded above).
+            do_action( 'dish_dash_order_paid', (int) $order_id );
         }
 
         wp_send_json_success( [ 'payment_status' => 'paid', 'order_id' => $order_id ] );
@@ -2137,6 +2184,9 @@ class DD_Orders_Module extends DD_Module {
         if ( $promoted ) {
             error_log( 'DD_DIAG: PROMOTE ->paid tracking=' . $tracking_id . ' order_id=' . $order->id );
             $this->fire_pesapal_notifications( (int) $order->id );
+            // v3.18.63 — GA4 server-side purchase. Fires only on the winning
+            // 0→1 UPDATE, so a raced/duplicate promote never re-sends.
+            do_action( 'dish_dash_order_paid', (int) $order->id );
         } else {
             // Not promotable right now — split the message so "already paid"
             // (a racing caller won, do not re-notify) is never confused with a
@@ -2615,6 +2665,9 @@ class DD_Orders_Module extends DD_Module {
             'delivery_fee'     => $pending['delivery_fee'],
             'payment_method'   => 'pesapal',
             'delivery_address' => $pending['delivery_address'],
+            'ga_client_id'     => $pending['ga_client_id']  ?? '',
+            'ga_session_id'    => $pending['ga_session_id'] ?? '',
+            'gclid'            => $pending['gclid']         ?? '',
         ] );
 
         if ( is_wp_error( $result ) ) {
@@ -2662,6 +2715,9 @@ class DD_Orders_Module extends DD_Module {
                 [ '%d' ]
             );
         }
+
+        // v3.18.63 — order was created already-paid (transient fallback path).
+        do_action( 'dish_dash_order_paid', (int) $order_id );
 
         // 4. Customer upsert.
         $customer_result = DD_Customer_Manager::upsert(
@@ -2732,6 +2788,7 @@ class DD_Orders_Module extends DD_Module {
         );
         delete_transient( 'dd_irembopay_invoice_' . $order_id );
         do_action( 'dish_dash_order_confirmed', $order_id );
+        do_action( 'dish_dash_order_paid', (int) $order_id ); // v3.18.63 — GA4 server purchase
 
         wp_send_json_success( [ 'confirmed' => true ] );
     }

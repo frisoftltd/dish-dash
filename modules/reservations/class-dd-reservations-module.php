@@ -181,6 +181,22 @@ class DD_Reservations_Module extends DD_Module {
 
         $reservation_id = (int) $wpdb->insert_id;
 
+        // GA4 attribution (v3.18.63) — browser client_id/session_id/gclid for the
+        // server-side reservation_completed event. Separate UPDATE with errors
+        // suppressed (columns may not exist until the auto-migration guard runs);
+        // done BEFORE the auto-confirm hook below, which can trigger the send.
+        $ga_fields = [
+            'ga_client_id'  => substr( preg_replace( '/[^0-9A-Za-z._\-]/', '', (string) wp_unslash( $_POST['ga_client_id']  ?? '' ) ), 0, 64 ),
+            'ga_session_id' => substr( preg_replace( '/\D/', '',                (string) wp_unslash( $_POST['ga_session_id'] ?? '' ) ), 0, 32 ),
+            'gclid'         => substr( preg_replace( '/[^0-9A-Za-z._\-]/', '', (string) wp_unslash( $_POST['gclid']         ?? '' ) ), 0, 255 ),
+        ];
+        $ga_fields = array_filter( $ga_fields, 'strlen' );
+        if ( $ga_fields ) {
+            $prev_suppress = $wpdb->suppress_errors( true );
+            $wpdb->update( $res_table, $ga_fields, [ 'id' => $reservation_id ], array_fill( 0, count( $ga_fields ), '%s' ), [ '%d' ] );
+            $wpdb->suppress_errors( $prev_suppress );
+        }
+
         // Auto-confirm status-changed hook — same signature/shape as every other
         // status-transition call site in this file (id, old_status, new_status).
         // old_status is 'pending' since that's what a manual confirm would have
@@ -1362,6 +1378,9 @@ class DD_Reservations_Module extends DD_Module {
                 'amount'      => $current_fee,
             ] );
         }
+
+        // v3.18.63 — GA4 server-side reservation_completed (deposit bookings).
+        do_action( 'dish_dash_reservation_deposit_paid', $reservation_id );
     }
 
     /**

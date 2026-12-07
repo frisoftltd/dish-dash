@@ -78,6 +78,11 @@ class DD_Tracking_Module extends DD_Module {
         // Run idempotent schema upgrade for existing installs.
         $this->maybe_upgrade_schema();
 
+        // GA4 server-side events via Measurement Protocol (v3.18.63) — sibling
+        // class in this module; listens to other modules' do_action() hooks only.
+        require_once __DIR__ . '/class-dd-ga4-server.php';
+        DD_GA4_Server::init();
+
         // Enqueue tracking.js on all frontend pages
         add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_assets' ] );
 
@@ -107,6 +112,10 @@ class DD_Tracking_Module extends DD_Module {
             'ajaxUrl'   => admin_url( 'admin-ajax.php' ),
             'nonce'     => wp_create_nonce( 'dd_track' ),
             'sessionId' => $this->get_session_id(),
+            // v3.18.63 — GA4: ddTrack() stamps `branch` on every event;
+            // ga4Id lets tracking.js read the matching _ga_<ID> session cookie.
+            'branch'    => DD_GA4_Server::branch(),
+            'ga4Id'     => DD_GA4_Server::measurement_id(),
         ] );
     }
 
