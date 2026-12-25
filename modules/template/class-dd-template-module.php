@@ -140,16 +140,19 @@ class DD_Template_Module extends DD_Module {
         ?>
 
         <!-- ══ MOBILE BOTTOM NAV ════════════════════════════════ -->
-        <nav class="dd-bottom-nav" id="ddBottomNav">
+        <?php $dd_res_on = $this->reservations_enabled(); ?>
+        <nav class="dd-bottom-nav" id="ddBottomNav"<?php echo $dd_res_on ? '' : ' style="grid-template-columns:repeat(3,1fr)"'; ?>>
             <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="dd-bottom-link">
                 <span class="dd-bottom-link__icon">&#127968;</span><span>Home</span>
             </a>
             <a href="<?php echo esc_url( home_url( '/restaurant-menu/' ) ); ?>" class="dd-bottom-link">
                 <span class="dd-bottom-link__icon">&#127859;</span><span>Menu</span>
             </a>
+            <?php if ( $dd_res_on ) : ?>
             <a href="<?php echo esc_url( home_url( '/#reserve' ) ); ?>" class="dd-bottom-link js-open-reservation">
                 <span class="dd-bottom-link__icon">&#127860;</span><span>Reserve</span>
             </a>
+            <?php endif; ?>
             <button class="dd-bottom-link" id="ddBottomCartBtn" type="button">
                 <span class="dd-bottom-link__icon">&#128722;</span>
                 <span>Cart</span>
@@ -217,6 +220,14 @@ class DD_Template_Module extends DD_Module {
         return DD_ASSETS_URL . $type . '/' . $filename;
     }
 
+    /**
+     * v3.18.64 — asks the reservations module (module isolation: never reads
+     * its option directly). Default true if nothing answers.
+     */
+    private function reservations_enabled(): bool {
+        return (bool) apply_filters( 'dd_reservations_enabled', true );
+    }
+
     private function is_dishdash_page(): bool {
         if ( is_front_page() )                    return true;
         if ( is_page( 'restaurant-menu' ) )       return true;
@@ -264,12 +275,15 @@ class DD_Template_Module extends DD_Module {
         wp_enqueue_style(  'dish-dash-frontend', $this->asset_url( 'css', 'frontend.css' ), [ 'dish-dash-theme' ], DD_VERSION );
         wp_enqueue_style(  'dish-dash-menu',     $this->asset_url( 'css', 'menu.css' ),     [], DD_VERSION );
         wp_enqueue_style(  'dish-dash-cart',     $this->asset_url( 'css', 'cart.css' ),     [], DD_VERSION );
-        wp_enqueue_style(
-            'dish-dash-reservations',
-            $this->asset_url( 'css', 'reservations.css' ),
-            [ 'dish-dash-frontend' ],
-            DD_VERSION
-        );
+        $dd_res_on = $this->reservations_enabled();
+        if ( $dd_res_on ) {
+            wp_enqueue_style(
+                'dish-dash-reservations',
+                $this->asset_url( 'css', 'reservations.css' ),
+                [ 'dish-dash-frontend' ],
+                DD_VERSION
+            );
+        }
 
         // ── Per-template CSS override (registry-driven) ──────────────────
         // Enqueued after theme.css (dep) so a template's own CSS can override the
@@ -344,13 +358,15 @@ class DD_Template_Module extends DD_Module {
         wp_enqueue_script( 'dish-dash-cart',     $this->asset_url( 'js', 'cart.js' ),     [ 'dd-intl-tel-input', 'dd-qrcode', 'dd-tracking' ], DD_VERSION, true );
         wp_enqueue_script( 'dish-dash-search',   $this->asset_url( 'js', 'search.js' ),   [], DD_VERSION, true );
         wp_enqueue_script( 'dish-dash-frontend', $this->asset_url( 'js', 'frontend.js' ), [ 'dish-dash-search', 'dd-tracking', 'dd-hours' ], DD_VERSION, true );
-        wp_enqueue_script(
-            'dish-dash-reservations',
-            $this->asset_url( 'js', 'reservations.js' ),
-            [ 'dd-intl-tel-input', 'dd-qrcode', 'dd-tracking' ],
-            DD_VERSION,
-            true
-        );
+        if ( $dd_res_on ) {
+            wp_enqueue_script(
+                'dish-dash-reservations',
+                $this->asset_url( 'js', 'reservations.js' ),
+                [ 'dd-intl-tel-input', 'dd-qrcode', 'dd-tracking' ],
+                DD_VERSION,
+                true
+            );
+        }
         wp_localize_script( 'dish-dash-cart', 'dishDash', DD_Settings::get_public_settings() );
         wp_localize_script( 'dish-dash-cart', 'ddCartData', [
             'threshold'             => (int) get_option( 'dd_free_delivery_threshold', 10000 ),
@@ -421,7 +437,7 @@ class DD_Template_Module extends DD_Module {
                 return $out;
             })(),
         ] );
-        wp_localize_script( 'dish-dash-reservations', 'ddReservations', [
+        if ( $dd_res_on ) wp_localize_script( 'dish-dash-reservations', 'ddReservations', [
             'ajax_url'      => admin_url( 'admin-ajax.php' ),
             'nonce'         => wp_create_nonce( 'dish_dash_frontend' ),
             'depositEnabled' => (bool) get_option( 'dd_reservation_deposit_enabled', 0 ),
@@ -1015,7 +1031,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         if ( ! $nav_html ) {
             $nav_html  = '<a href="' . esc_url( $home_url ) . '">Home</a>';
             $nav_html .= '<a href="' . esc_url( home_url( '/restaurant-menu/' ) ) . '">Our Menu</a>';
-            $nav_html .= '<a href="' . esc_url( home_url( '/reserve-table/' ) ) . '">Reserve a Table</a>';
+            if ( $this->reservations_enabled() ) {
+                $nav_html .= '<a href="' . esc_url( home_url( '/reserve-table/' ) ) . '">Reserve a Table</a>';
+            }
         }
         ?>
 
@@ -1209,7 +1227,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         if ( ! $nav_html ) {
             $nav_html  = '<a href="' . esc_url( $home_url ) . '">Home</a>';
             $nav_html .= '<a href="' . esc_url( home_url( '/restaurant-menu/' ) ) . '">Our Menu</a>';
-            $nav_html .= '<a href="#reserve" class="js-open-reservation">Reserve a Table</a>';
+            if ( $this->reservations_enabled() ) {
+                $nav_html .= '<a href="#reserve" class="js-open-reservation">Reserve a Table</a>';
+            }
         }
         ?>
 
@@ -1230,7 +1250,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                 <nav class="dd-ml-nav dd-desktop-only" aria-label="Primary">
                     <a href="<?php echo esc_url( $home_url ); ?>" class="dd-ml-nav__link">Home</a>
                     <a href="<?php echo esc_url( home_url( '/restaurant-menu/' ) ); ?>" class="dd-ml-nav__link">Menu</a>
+                    <?php if ( $this->reservations_enabled() ) : ?>
                     <a href="#reserve" class="dd-ml-nav__link js-open-reservation">Reservation</a>
+                    <?php endif; ?>
                 </nav>
 
                 <div class="dd-ml-header__actions">
@@ -1459,6 +1481,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     public function inject_reservation_modal(): void {
         if ( is_admin() ) return;
         if ( ! $this->is_dishdash_page() ) return;
+        if ( ! $this->reservations_enabled() ) return;
         require_once DD_PLUGIN_DIR . 'templates/reservations/modal.php';
     }
 

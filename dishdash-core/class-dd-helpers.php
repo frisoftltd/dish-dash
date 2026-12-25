@@ -22,7 +22,7 @@
  *   dd_invoice_build_body_html(), dd_invoice_render_page(),
  *   dd_invoice_resolve_local_logo_path(), dd_invoice_stream_pdf(),
  *   dd_get_branches(), dd_get_branch(), dd_get_current_branch_id(),
- *   dd_is_enabled(), dd_valid_order_type(), dd_order_status_transitions(),
+ *   dd_is_enabled(), dd_is_reservation_url(), dd_valid_order_type(), dd_order_status_transitions(),
  *   dd_order_status_label(), dd_log(), dd_menu_url(), dd_cart_url(),
  *   dd_checkout_url(), dd_track_url()
  *
@@ -385,6 +385,23 @@ function dd_get_current_branch_id(): int {
  */
 function dd_is_enabled( string $feature ): bool {
     return '1' === get_option( "dish_dash_enable_{$feature}", '1' );
+}
+
+/**
+ * v3.18.64 — true when a URL is a table-reservation entry point:
+ * a "#reserve" fragment (bare, "/#reserve", or absolute) or a path
+ * ending in "reserve-table". Used to hide hero buttons and custom menu
+ * items when reservations are switched off (dd_reservations_enabled).
+ */
+function dd_is_reservation_url( string $url ): bool {
+    $url = trim( $url );
+    if ( '' === $url ) return false;
+    $fragment = (string) wp_parse_url( $url, PHP_URL_FRAGMENT );
+    if ( 'reserve' === strtolower( $fragment ) ) return true;
+    $path = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
+    if ( '' === $path ) return false;
+    $parts = explode( '/', strtolower( $path ) );
+    return 'reserve-table' === end( $parts );
 }
 
 /**

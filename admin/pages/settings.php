@@ -473,6 +473,9 @@ $default_sessions = [ 'sessions' => [ [ '11:00', '22:00' ] ] ];
                                <?php checked( '1', get_option( 'dish_dash_' . $key, '1' ) ); ?> />
                         <?php echo esc_html( $label ); ?>
                     </label>
+                    <?php if ( 'enable_reservations' === $key ) : ?>
+                    <p class="description">Off hides all booking buttons and stops new reservations. Existing bookings are kept.</p>
+                    <?php endif; ?>
                     <?php endforeach; ?>
                 </div>
             </div>

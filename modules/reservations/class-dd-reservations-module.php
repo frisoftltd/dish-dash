@@ -49,6 +49,64 @@ class DD_Reservations_Module extends DD_Module {
         // isolation: the orders module never queries wp_dishdash_reservations
         // directly, it asks via this filter instead.
         add_filter( 'dd_billing_reservation_fees_for_month', [ __CLASS__, 'filter_billing_fees_for_month' ], 10, 2 );
+
+        // v3.18.64 — online reservations on/off switch. This module owns the
+        // answer (Settings → Enable Features → "Table reservations",
+        // dish_dash_enable_reservations); every other module and template only
+        // asks via apply_filters( 'dd_reservations_enabled', true ).
+        add_filter( 'dd_reservations_enabled', [ __CLASS__, 'filter_reservations_enabled' ], 5 );
+        add_filter( 'wp_nav_menu_objects',     [ __CLASS__, 'filter_nav_menu_objects' ], 10 );
+        add_action( 'update_option_dish_dash_enable_reservations', [ __CLASS__, 'purge_page_cache' ] );
+        add_action( 'add_option_dish_dash_enable_reservations',    [ __CLASS__, 'purge_page_cache' ] );
+    }
+
+    // ── Reservations on/off switch (v3.18.64) ──────────────────────────────
+
+    public static function filter_reservations_enabled( $enabled = true ): bool {
+        return (bool) $enabled && dd_is_enabled( 'reservations' );
+    }
+
+    public static function is_enabled(): bool {
+        return (bool) apply_filters( 'dd_reservations_enabled', true );
+    }
+
+    /**
+     * Drop custom WordPress menu items that point at #reserve or
+     * /reserve-table/ (and their children) while reservations are off.
+     */
+    public static function filter_nav_menu_objects( $items ) {
+        if ( ! is_array( $items ) || is_admin() || self::is_enabled() ) return $items;
+
+        $removed = [];
+        foreach ( $items as $item ) {
+            if ( isset( $item->url ) && dd_is_reservation_url( (string) $item->url ) ) {
+                $removed[ (int) $item->ID ] = true;
+            }
+        }
+        if ( ! $removed ) return $items;
+
+        // Also drop descendants of removed items, until nothing new is found.
+        do {
+            $found = false;
+            foreach ( $items as $item ) {
+                $parent = (int) ( $item->menu_item_parent ?? 0 );
+                if ( $parent && isset( $removed[ $parent ] ) && ! isset( $removed[ (int) $item->ID ] ) ) {
+                    $removed[ (int) $item->ID ] = true;
+                    $found = true;
+                }
+            }
+        } while ( $found );
+
+        return array_values( array_filter( $items, fn( $item ) => ! isset( $removed[ (int) $item->ID ] ) ) );
+    }
+
+    /**
+     * Pages bake reservation buttons into cached HTML — purge so the switch
+     * takes effect immediately. litespeed_purge_all is a safe no-op when
+     * LiteSpeed Cache isn't active (same pattern as the opening-hours save).
+     */
+    public static function purge_page_cache(): void {
+        do_action( 'litespeed_purge_all' );
     }
 
     public function hide_sidebar_links(): void {
@@ -66,6 +124,12 @@ class DD_Reservations_Module extends DD_Module {
 
     public function ajax_submit_reservation(): void {
         DD_Ajax::verify_nonce();
+
+        // v3.18.64 — server-side block: hiding the buttons is not enough.
+        // Rejects before anything is sanitized, resolved or written.
+        if ( ! self::is_enabled() ) {
+            wp_send_json_error( [ 'message' => 'Online reservations are currently unavailable.' ] );
+        }
 
         global $wpdb;
 

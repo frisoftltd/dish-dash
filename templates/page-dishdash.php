@@ -121,6 +121,13 @@ $dd_btn2_label = get_option( 'dd_hero_btn2_label', 'Reserve Table' );
 $dd_btn2_link  = get_option( 'dd_hero_btn2_link', '#reserve' );
 $dd_btn3_label = get_option( 'dd_hero_btn3_label', 'View Full Menu' );
 $dd_btn3_link  = get_option( 'dd_hero_btn3_link', '/shop/' );
+// v3.18.64: reservations on/off switch — asked via filter (the reservations
+// module answers it). Off hides the reserve section and any hero button
+// pointing at #reserve or /reserve-table/.
+$dd_res_on     = (bool) apply_filters( 'dd_reservations_enabled', true );
+$dd_show_btn1  = $dd_res_on || ! dd_is_reservation_url( (string) $dd_btn1_link );
+$dd_show_btn2  = $dd_res_on || ! dd_is_reservation_url( (string) $dd_btn2_link );
+$dd_show_btn3  = $dd_res_on || ! dd_is_reservation_url( (string) $dd_btn3_link );
 $dd_show_chips = get_option( 'dd_hero_show_chips', '1' ) === '1';
 $dd_chip_1     = get_option( 'dd_hero_chip_1', 'Authentic Indian Flavors' );
 $dd_chip_2     = get_option( 'dd_hero_chip_2', 'Delivery & Pickup Available' );
@@ -301,9 +308,9 @@ $hero_bg_style .= '--dd-overlay-color: ' . esc_attr( $dd_overlay_rgba ) . ';';
             <h1 class="dd-hero__title dd-serif"><?php echo wp_kses_post( $dd_h_title ); ?></h1>
             <p class="dd-hero__copy"><?php echo esc_html( $dd_h_sub ); ?></p>
             <div class="dd-hero__actions">
-                <a href="<?php echo esc_url( $dd_btn1_link ); ?>" class="dd-btn dd-btn--brand"><?php echo esc_html( $dd_btn1_label ); ?></a>
-                <a href="<?php echo esc_url( $dd_btn2_link ); ?>" class="dd-btn dd-btn--outline js-open-reservation"><?php echo esc_html( $dd_btn2_label ); ?></a>
-                <a href="<?php echo esc_url( $dd_btn3_link ); ?>" class="dd-btn dd-btn--soft"><?php echo esc_html( $dd_btn3_label ); ?></a>
+                <?php if ( $dd_show_btn1 ) : ?><a href="<?php echo esc_url( $dd_btn1_link ); ?>" class="dd-btn dd-btn--brand"><?php echo esc_html( $dd_btn1_label ); ?></a><?php endif; ?>
+                <?php if ( $dd_show_btn2 ) : ?><a href="<?php echo esc_url( $dd_btn2_link ); ?>" class="dd-btn dd-btn--outline<?php echo $dd_res_on ? ' js-open-reservation' : ''; ?>"><?php echo esc_html( $dd_btn2_label ); ?></a><?php endif; ?>
+                <?php if ( $dd_show_btn3 ) : ?><a href="<?php echo esc_url( $dd_btn3_link ); ?>" class="dd-btn dd-btn--soft"><?php echo esc_html( $dd_btn3_label ); ?></a><?php endif; ?>
             </div>
             <?php if ( $dd_show_chips ) : ?>
             <div class="dd-hero__chips">
@@ -509,6 +516,7 @@ if ( $food_cat_mob ) :
 <?php endif; ?>
 
 <!-- ── RESERVATIONS ─────────────────────────────────────────────────────────── -->
+<?php if ( $dd_res_on ) : ?>
 <section class="dd-reserve" id="reserve">
   <div class="dd-container dd-reserve__inner">
     <div class="dd-reserve__text">
@@ -521,6 +529,7 @@ if ( $food_cat_mob ) :
     </button>
   </div>
 </section>
+<?php endif; ?>
 <!-- ── /RESERVATIONS ─────────────────────────────────────────────────────── -->
 
 <!-- ══ SELECTED CATEGORY ════════════════════════════════════════════════════ -->

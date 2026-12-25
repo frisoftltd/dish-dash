@@ -142,7 +142,10 @@ if ( is_string( $dd_chip_tags ) ) $dd_chip_tags = array_filter( explode( ',', $d
 
 $reserve_desk    = get_option( 'dd_section_reserve_desktop', '1' ) === '1';
 $reserve_mob     = get_option( 'dd_section_reserve_mobile',  '1' ) === '1';
-$reserve_vis     = $reserve_desk || $reserve_mob;
+// v3.18.64: the reservations master switch (asked via filter — the
+// reservations module answers it) overrides the desktop/mobile toggles.
+$dd_res_on       = (bool) apply_filters( 'dd_reservations_enabled', true );
+$reserve_vis     = $dd_res_on && ( $reserve_desk || $reserve_mob );
 $reserve_class   = ( $reserve_desk && ! $reserve_mob ) ? 'dd-desktop-only' : ( ( ! $reserve_desk && $reserve_mob ) ? 'dd-mobile-only' : '' );
 $dd_reserve_bg   = get_option( 'dd_reserve_bg_image', '' );
 
@@ -388,7 +391,9 @@ if ( ! $dd_show_cart ) $dd_body_classes[] = 'dd-hide-cart-btn';
         <nav class="dd-ml-nav dd-desktop-only" aria-label="Primary">
             <a href="<?php echo esc_url( home_url( '/' ) ); ?>" class="dd-ml-nav__link">Home</a>
             <a href="<?php echo esc_url( home_url( '/restaurant-menu/' ) ); ?>" class="dd-ml-nav__link">Menu</a>
+            <?php if ( $dd_res_on ) : ?>
             <a href="#reserve" class="dd-ml-nav__link js-open-reservation">Reservation</a>
+            <?php endif; ?>
         </nav>
 
         <div class="dd-ml-header__actions">
@@ -479,7 +484,9 @@ if ( ! $dd_show_cart ) $dd_body_classes[] = 'dd-hide-cart-btn';
         } else {
             echo '<a href="' . esc_url( home_url( '/' ) ) . '">Home</a>';
             echo '<a href="' . esc_url( home_url( '/restaurant-menu/' ) ) . '">Our Menu</a>';
-            echo '<a href="#reserve" class="js-open-reservation">Reserve a Table</a>';
+            if ( $dd_res_on ) {
+                echo '<a href="#reserve" class="js-open-reservation">Reserve a Table</a>';
+            }
         }
         ?>
     </nav>
@@ -535,6 +542,12 @@ if ( ! $dd_show_cart ) $dd_body_classes[] = 'dd-hide-cart-btn';
                 [ $dd_btn3_label, $dd_btn3_link, false ],
             ];
             $dd_hero_links = array_values( array_filter( $dd_hero_links, fn( $l ) => trim( (string) $l[0] ) !== '' ) );
+            // v3.18.64: reservations off → drop any CTA pointing at #reserve or
+            // /reserve-table/, and no CTA opens the (unloaded) booking modal.
+            if ( ! $dd_res_on ) {
+                $dd_hero_links = array_values( array_filter( $dd_hero_links, fn( $l ) => ! dd_is_reservation_url( (string) $l[1] ) ) );
+                $dd_hero_links = array_map( fn( $l ) => [ $l[0], $l[1], false ], $dd_hero_links );
+            }
             ?>
             <?php if ( $dd_hero_links ) : ?>
             <div class="dd-ml-hero__ctas">

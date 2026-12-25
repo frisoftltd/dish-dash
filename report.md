@@ -2861,3 +2861,34 @@ byte-identical; `git status` shows only this one file changed — `page-dishdash
 CSS files touched, no R3 layout files created. No schema change.
 
 **Awaiting go-ahead to commit v3.12.1.**
+
+---
+
+## Release — v3.18.64 — Table reservations on/off switch ✅
+
+**Goal:** make the existing Settings → Enable Features → "Table reservations" checkbox (`dish_dash_enable_reservations`) actually do something. No new setting, no DB change, default stays on.
+
+**Design:** `DD_Reservations_Module` answers a new filter `dd_reservations_enabled` (default true) from the option. Everything else asks only through the filter (module isolation).
+
+**Files changed:**
+- `dishdash-core/class-dd-helpers.php` — new `dd_is_reservation_url()` (`#reserve` fragment, or a path ending `reserve-table`).
+- `modules/reservations/class-dd-reservations-module.php` — filter answer + `is_enabled()`; `ajax_submit_reservation()` rejects with "Online reservations are currently unavailable." right after the nonce check, before any write; `wp_nav_menu_objects` drops custom menu items (and their children) pointing at reservation URLs; `update_option_`/`add_option_dish_dash_enable_reservations` → `litespeed_purge_all`.
+- `modules/template/class-dd-template-module.php` — when off: no `reservations.css`/`reservations.js` enqueue, no `ddReservations` localize, no modal; bottom-nav Reserve hidden (other 3 re-spaced to a 3-column grid); drawer fallback links (incl. `/reserve-table/`) and Minimal Light header nav link hidden.
+- `modules/menu/class-dd-menu-module.php` — `shortcode_reserve()`: dead inline form replaced by a `.js-open-reservation` button (opens the working modal); unavailable message when off.
+- `templates/layouts/minimal-light/page-home.php` — nav link, drawer fallback, hero CTAs pointing at reservation URLs, reserve band (master switch overrides desktop/mobile toggles).
+- `templates/page-dishdash.php` — hero buttons pointing at reservation URLs, reserve section.
+- `admin/pages/settings.php` — hint under the checkbox.
+
+**Kept working when off:** admin screens, existing bookings, deposit claim/PesaPal start/status/IPN, auto-cancel, billing fees, emails, GA4 — none of those are gated.
+
+**Verification:** `php -l` clean on every touched file; `dd_is_reservation_url()` checked against 12 sample URLs. Not run on a live WordPress site (none in the authoring environment).
+
+**Test steps (Incognito, desktop + phone):**
+1. OFF: no reserve link, button or section on home, menu, cart or account pages (both templates; check a custom `dd-primary` menu item to `/reserve-table/` disappears).
+2. OFF: `/reserve-table/` shows "Online reservations are currently unavailable."
+3. OFF: a direct `dd_submit_reservation` POST (valid nonce) returns the error; no new row in `wp_dishdash_reservations`.
+4. OFF: an existing booking can still be confirmed in wp-admin.
+5. ON: everything returns; `/reserve-table/` button opens the modal; a test booking goes through.
+6. Ordering and checkout behave the same in both states.
+
+**Notes:** a customer already mid-deposit in an open modal when the switch flips can still finish (deposit endpoints stay live), but a reload removes the modal. `dd_reservation_availability` is not gated (read-only, writes nothing).
